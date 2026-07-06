@@ -7,7 +7,7 @@ load_dotenv()
 
 # Read the DATABASE_URL we just set
 DATABASE_URL = os.getenv("DATABASE_URL")
-print("DEBUG - DATABASE_URL is:", repr(DATABASE_URL)) 
+# print("DEBUG - DATABASE_URL is:", repr(DATABASE_URL)) 
 # Create an "engine" - this is SQLAlchemy's core object that manages
 # the connection pool to your database. It doesn't connect immediately;
 # it connects lazily when you actually run a query.
