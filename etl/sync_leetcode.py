@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from sqlalchemy.orm import Session
 from database.connection import engine
-from database.models import Platform, User, Problem, Submission
+from database.models import Platform, User, Problem, Submission, Tag
 from connectors.leetcode_connector import get_recent_accepted_submissions, get_problem_details
 
 
@@ -32,17 +32,28 @@ def sync_user(username: str):
             problem = session.query(Problem).filter_by(title=sub["title"], platform_id=platform.id).first()
             if not problem:
                 details = get_problem_details(title_slug)
-                topic_tag = details["topicTags"][0]["name"] if details["topicTags"] else None
+
                 problem = Problem(
                     platform_id=platform.id,
                     title=details["title"],
                     difficulty=details["difficulty"],
-                    topic_tag=topic_tag,
                     url=f"https://leetcode.com/problems/{title_slug}/"
                 )
                 session.add(problem)
+
+                # Handle multiple tags properly
+                for tag_info in details["topicTags"]:
+                    tag_name = tag_info["name"]
+                    tag = session.query(Tag).filter_by(name=tag_name).first()
+                    if not tag:
+                        tag = Tag(name=tag_name)
+                        session.add(tag)
+                        session.commit()
+                    problem.tags.append(tag)
+
                 session.commit()
-                print(f"  Added problem: {problem}")
+                
+                print(f"  Added problem: {problem} with tags: {[t.name for t in problem.tags]}")
 
             # Check if this submission already exists (avoid duplicates)
             submitted_at = datetime.fromtimestamp(int(sub["timestamp"]), tz=timezone.utc)
