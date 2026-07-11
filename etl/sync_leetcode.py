@@ -2,10 +2,10 @@ from datetime import datetime, timezone
 from sqlalchemy.orm import Session
 from database.connection import engine
 from database.models import Platform, User, Problem, Submission, Tag
-from connectors.leetcode_connector import get_recent_accepted_submissions, get_problem_details
+from connectors.leetcode_connector import get_full_submission_history, get_problem_details
 
 
-def sync_user(username: str):
+def sync_user_full_history(username: str, max_pages: int = 150):
     with Session(engine) as session:
         platform = session.query(Platform).filter_by(name="LeetCode").first()
         if not platform:
@@ -21,60 +21,79 @@ def sync_user(username: str):
         else:
             print(f"Found existing user: {user}")
 
-        # Fetch recent accepted submissions
-        submissions = get_recent_accepted_submissions(username, limit=20)
-        print(f"Fetched {len(submissions)} recent accepted submissions.")
+        # Fetch full accepted submission history (authenticated, deduped by title below)
+        raw_submissions = get_full_submission_history(max_pages=max_pages)
+        print(f"Fetched {len(raw_submissions)} raw accepted submissions (includes resubmissions).")
 
-        for sub in submissions:
-            title_slug = sub["titleSlug"]
+        # Deduplicate: keep only the EARLIEST accepted timestamp per unique problem title
+        earliest_by_title = {}
+        for sub in raw_submissions:
+            title = sub["title"]
+            ts = int(sub["timestamp"])
+            if title not in earliest_by_title or ts < int(earliest_by_title[title]["timestamp"]):
+                earliest_by_title[title] = sub
 
-            # Get or create the problem
-            problem = session.query(Problem).filter_by(title=sub["title"], platform_id=platform.id).first()
-            if not problem:
-                details = get_problem_details(title_slug)
+        unique_submissions = list(earliest_by_title.values())
+        print(f"Deduplicated to {len(unique_submissions)} unique solved problems.")
 
-                problem = Problem(
-                    platform_id=platform.id,
-                    title=details["title"],
-                    difficulty=details["difficulty"],
-                    url=f"https://leetcode.com/problems/{title_slug}/"
-                )
-                session.add(problem)
+        added_count = 0
+        skipped_count = 0
 
-                # Handle multiple tags properly
-                for tag_info in details["topicTags"]:
-                    tag_name = tag_info["name"]
-                    tag = session.query(Tag).filter_by(name=tag_name).first()
-                    if not tag:
-                        tag = Tag(name=tag_name)
-                        session.add(tag)
-                        session.commit()
-                    problem.tags.append(tag)
+        for i, sub in enumerate(unique_submissions, 1):
+            try:
+                title_slug = sub["titleSlug"]
 
-                session.commit()
-                
-                print(f"  Added problem: {problem} with tags: {[t.name for t in problem.tags]}")
+                problem = session.query(Problem).filter_by(title=sub["title"], platform_id=platform.id).first()
+                if not problem:
+                    details = get_problem_details(title_slug)
 
-            # Check if this submission already exists (avoid duplicates)
-            submitted_at = datetime.fromtimestamp(int(sub["timestamp"]), tz=timezone.utc)
-            existing_submission = session.query(Submission).filter_by(
-                user_id=user.id, problem_id=problem.id, submitted_at=submitted_at
-            ).first()
+                    problem = Problem(
+                        platform_id=platform.id,
+                        title=details["title"],
+                        difficulty=details["difficulty"],
+                        url=f"https://leetcode.com/problems/{title_slug}/"
+                    )
+                    session.add(problem)
 
-            if not existing_submission:
-                submission = Submission(
-                    user_id=user.id,
-                    problem_id=problem.id,
-                    status="Accepted",
-                    submitted_at=submitted_at
-                )
-                session.add(submission)
-                session.commit()
-                print(f"  Logged submission for: {problem.title}")
+                    for tag_info in details["topicTags"]:
+                        tag_name = tag_info["name"]
+                        tag = session.query(Tag).filter_by(name=tag_name).first()
+                        if not tag:
+                            tag = Tag(name=tag_name)
+                            session.add(tag)
+                            session.commit()
+                        problem.tags.append(tag)
 
-        print("✅ Sync complete.")
+                    session.commit()
+                    added_count += 1
+
+                submitted_at = datetime.fromtimestamp(int(sub["timestamp"]), tz=timezone.utc)
+                existing_submission = session.query(Submission).filter_by(
+                    user_id=user.id, problem_id=problem.id, submitted_at=submitted_at
+                ).first()
+
+                if not existing_submission:
+                    submission = Submission(
+                        user_id=user.id,
+                        problem_id=problem.id,
+                        status="Accepted",
+                        language=sub.get("lang"),
+                        submitted_at=submitted_at
+                    )
+                    session.add(submission)
+                    session.commit()
+
+            except Exception as e:
+                print(f"  ⚠️ Error on '{sub['title']}': {e}. Rolling back and continuing...")
+                session.rollback()
+                skipped_count += 1
+                continue
+
+            if i % 25 == 0:
+                print(f"  Progress: {i}/{len(unique_submissions)} processed...")
+        print(f"\n✅ Sync complete. New problems added: {added_count} | Skipped (fetch errors): {skipped_count}")
 
 
 if __name__ == "__main__":
-    username = input("Enter LeetCode username to sync: ")
-    sync_user(username)
+    username = input("Enter LeetCode username to sync (must match your authenticated session): ")
+    sync_user_full_history(username, max_pages=150)

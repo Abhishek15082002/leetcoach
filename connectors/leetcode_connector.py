@@ -1,6 +1,39 @@
+import os
 import requests
+from dotenv import load_dotenv
+
+load_dotenv()
 
 LEETCODE_GRAPHQL_URL = "https://leetcode.com/graphql"
+# Known LeetCode topic tags -> correct slug mapping (covers common aliases too)
+KNOWN_TOPIC_SLUGS = {
+    "array": "array", "string": "string", "hash table": "hash-table",
+    "dynamic programming": "dynamic-programming", "dp": "dynamic-programming",
+    "math": "math", "sorting": "sorting", "greedy": "greedy",
+    "depth-first search": "depth-first-search", "dfs": "depth-first-search",
+    "breadth-first search": "breadth-first-search", "bfs": "breadth-first-search",
+    "binary search": "binary-search", "tree": "tree", "binary tree": "binary-tree",
+    "matrix": "matrix", "two pointers": "two-pointers", "bit manipulation": "bit-manipulation",
+    "stack": "stack", "heap (priority queue)": "heap-priority-queue", "heap": "heap-priority-queue",
+    "graph theory": "graph", "graph": "graph", "design": "design",
+    "sliding window": "sliding-window", "backtracking": "backtracking",
+    "union-find": "union-find", "dsu": "union-find", "disjoint set": "union-find",
+    "trie": "trie", "recursion": "recursion", "divide and conquer": "divide-and-conquer",
+    "topological sort": "topological-sort", "shortest path": "shortest-path",
+    "linked list": "linked-list", "queue": "queue", "monotonic stack": "monotonic-stack",
+    "segment tree": "segment-tree", "binary indexed tree": "binary-indexed-tree",
+    "simulation": "simulation", "counting": "counting", "prefix sum": "prefix-sum",
+}
+
+
+def resolve_topic_slug(topic_input: str) -> str:
+    key = topic_input.strip().lower()
+    if key in KNOWN_TOPIC_SLUGS:
+        return KNOWN_TOPIC_SLUGS[key]
+    raise ValueError(
+        f"Unknown topic '{topic_input}'. Please use a valid LeetCode topic name "
+        f"(e.g., 'Union-Find', 'Dynamic Programming', 'Trie')."
+    )
 
 def get_user_solved_stats(username: str):
     query = """
@@ -26,6 +59,7 @@ def get_user_solved_stats(username: str):
     data = response.json()
     return data["data"]["matchedUser"]
 
+
 def get_recent_accepted_submissions(username: str, limit: int = 20):
     query = """
     query recentAcSubmissions($username: String!, $limit: Int!) {
@@ -45,6 +79,7 @@ def get_recent_accepted_submissions(username: str, limit: int = 20):
     response.raise_for_status()
     data = response.json()
     return data["data"]["recentAcSubmissionList"]
+
 
 def get_problem_details(title_slug: str):
     query = """
@@ -68,6 +103,7 @@ def get_problem_details(title_slug: str):
     response.raise_for_status()
     data = response.json()
     return data["data"]["question"]
+
 
 def get_problems_by_topic(topic_slug: str, limit: int = 15):
     query = """
@@ -111,6 +147,7 @@ def get_problems_by_topic(topic_slug: str, limit: int = 15):
     free_questions.sort(key=lambda q: (difficulty_order.get(q["difficulty"], 3), -q["acRate"]))
     return free_questions
 
+
 def get_tag_problem_counts(username: str):
     query = """
     query skillStats($username: String!) {
@@ -138,6 +175,76 @@ def get_tag_problem_counts(username: str):
         for entry in tag_counts[bucket]:
             combined[entry["tagName"]] = entry["problemsSolved"]
     return combined
+
+
+def get_full_submission_history(max_pages: int = 30):
+    """
+    Fetches the AUTHENTICATED user's full accepted submission history
+    using session cookies (bypasses the ~20 item public API cap).
+
+    Requires LEETCODE_SESSION and LEETCODE_CSRF_TOKEN to be set in .env.
+    This only works for YOUR OWN account (the one whose cookies you provide).
+    """
+    session_cookie = os.getenv("LEETCODE_SESSION")
+    csrf_token = os.getenv("LEETCODE_CSRF_TOKEN")
+
+    if not session_cookie or not csrf_token:
+        raise Exception("Missing LEETCODE_SESSION or LEETCODE_CSRF_TOKEN in .env")
+
+    headers = {
+        "Content-Type": "application/json",
+        "Cookie": f"LEETCODE_SESSION={session_cookie}; csrftoken={csrf_token}",
+        "x-csrftoken": csrf_token,
+        "Referer": "https://leetcode.com",
+    }
+
+    query = """
+    query submissionList($offset: Int!, $limit: Int!, $lastKey: String, $questionSlug: String) {
+      submissionList(offset: $offset, limit: $limit, lastKey: $lastKey, questionSlug: $questionSlug) {
+        lastKey
+        hasNext
+        submissions {
+          title
+          titleSlug
+          timestamp
+          statusDisplay
+          lang
+        }
+      }
+    }
+    """
+
+    all_submissions = []
+    offset = 0
+    last_key = None
+    page = 0
+
+    while page < max_pages:
+        variables = {"offset": offset, "limit": 20, "lastKey": last_key, "questionSlug": ""}
+        response = requests.post(
+            LEETCODE_GRAPHQL_URL,
+            json={"query": query, "variables": variables},
+            headers=headers
+        )
+        response.raise_for_status()
+        data = response.json()
+
+        if "errors" in data:
+            raise Exception(f"LeetCode API error: {data['errors']}")
+
+        result = data["data"]["submissionList"]
+        accepted = [s for s in result["submissions"] if s["statusDisplay"] == "Accepted"]
+        all_submissions.extend(accepted)
+
+        if not result["hasNext"]:
+            break
+
+        last_key = result["lastKey"]
+        offset += 20
+        page += 1
+
+    return all_submissions
+
 
 if __name__ == "__main__":
     username = input("Enter your LeetCode username: ")

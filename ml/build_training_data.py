@@ -7,16 +7,17 @@ from ml.features import build_feature_row, encode_difficulty
 
 
 def get_user_avg_difficulty(session, user_id):
-    submissions = session.query(Submission).filter_by(user_id=user_id).all()
-    if not submissions:
+    from database.models import Problem, Submission
+    results = (
+        session.query(Problem.difficulty)
+        .join(Submission, Submission.problem_id == Problem.id)
+        .filter(Submission.user_id == user_id)
+        .all()
+    )
+    if not results:
         return 1.0
-    diffs = []
-    for sub in submissions:
-        problem = session.query(Problem).filter_by(id=sub.problem_id).first()
-        if problem and problem.difficulty:
-            diffs.append(encode_difficulty(problem.difficulty))
+    diffs = [encode_difficulty(r[0]) for r in results if r[0]]
     return sum(diffs) / len(diffs) if diffs else 1.0
-
 
 def build_training_data(username: str):
     with Session(engine) as session:

@@ -12,7 +12,7 @@ def seed_platforms():
         leetcode = Platform(name="LeetCode", base_url="https://leetcode.com")
         session.add(leetcode)
         session.commit()
-        print(f"✅ Seeded platform: {leetcode}")
+        print(f"Seeded platform: {leetcode}")
 
 if __name__ == "__main__":
     seed_platforms()
