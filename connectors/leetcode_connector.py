@@ -52,6 +52,7 @@ def get_problem_details(title_slug: str):
       question(titleSlug: $titleSlug) {
         title
         difficulty
+        acRate
         topicTags {
           name
         }
@@ -67,6 +68,7 @@ def get_problem_details(title_slug: str):
     response.raise_for_status()
     data = response.json()
     return data["data"]["question"]
+
 def get_problems_by_topic(topic_slug: str, limit: int = 15):
     query = """
     query problemsetQuestionList($categorySlug: String, $limit: Int, $skip: Int, $filters: QuestionListFilterInput) {
