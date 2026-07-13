@@ -7,6 +7,7 @@ from connectors.leetcode_connector import (
     get_recent_accepted_submissions,
     get_problem_details,
     get_authenticated_username,
+    username_exists,
 )
 
 
@@ -88,6 +89,9 @@ def sync_user(username: str, max_pages: int = 150):
         if not platform:
             raise Exception("LeetCode platform not seeded. Run database.seed first.")
 
+        if not username_exists(username):
+            raise ValueError(f"LeetCode username '{username}' does not exist or is not accessible. Please check spelling.")
+        
         user = _get_or_create_user(session, username, platform)
 
         # Get titles already synced for this user, so we skip them entirely
@@ -138,4 +142,9 @@ def sync_user(username: str, max_pages: int = 150):
 
 if __name__ == "__main__":
     username = input("Enter LeetCode username to sync: ")
-    sync_user(username)
+    try:
+        sync_user(username)
+    except ValueError as e:
+        print(f"\n❌ {e}")
+    except Exception as e:
+        print(f"\n❌ Unexpected error during sync: {e}")

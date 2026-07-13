@@ -25,7 +25,31 @@ KNOWN_TOPIC_SLUGS = {
     "simulation": "simulation", "counting": "counting", "prefix sum": "prefix-sum",
 }
 
-
+def username_exists(username: str) -> bool:
+    """
+    Checks if a LeetCode username is valid/exists using a lightweight query.
+    """
+    query = """
+    query userExists($username: String!) {
+      matchedUser(username: $username) {
+        username
+      }
+    }
+    """
+    variables = {"username": username}
+    try:
+        response = requests.post(
+            LEETCODE_GRAPHQL_URL,
+            json={"query": query, "variables": variables},
+            headers={"Content-Type": "application/json"}
+        )
+        response.raise_for_status()
+        data = response.json()
+        return data["data"]["matchedUser"] is not None
+    except Exception:
+        return False
+    
+    
 def resolve_topic_slug(topic_input: str) -> str:
     key = topic_input.strip().lower()
     if key in KNOWN_TOPIC_SLUGS:
