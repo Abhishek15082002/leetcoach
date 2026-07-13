@@ -35,6 +35,47 @@ def resolve_topic_slug(topic_input: str) -> str:
         f"(e.g., 'Union-Find', 'Dynamic Programming', 'Trie')."
     )
 
+def get_authenticated_username():
+    """
+    Returns the username currently logged in via LEETCODE_SESSION cookie,
+    or None if not authenticated / cookies missing/invalid.
+    """
+    session_cookie = os.getenv("LEETCODE_SESSION")
+    csrf_token = os.getenv("LEETCODE_CSRF_TOKEN")
+
+    if not session_cookie or not csrf_token:
+        return None
+
+    headers = {
+        "Content-Type": "application/json",
+        "Cookie": f"LEETCODE_SESSION={session_cookie}; csrftoken={csrf_token}",
+        "x-csrftoken": csrf_token,
+        "Referer": "https://leetcode.com",
+    }
+
+    query = """
+    query globalData {
+      userStatus {
+        username
+        isSignedIn
+      }
+    }
+    """
+    try:
+        response = requests.post(
+            LEETCODE_GRAPHQL_URL,
+            json={"query": query},
+            headers=headers
+        )
+        response.raise_for_status()
+        data = response.json()
+        status = data["data"]["userStatus"]
+        if status["isSignedIn"]:
+            return status["username"]
+        return None
+    except Exception:
+        return None
+
 def get_user_solved_stats(username: str):
     query = """
     query userProblemsSolved($username: String!) {
