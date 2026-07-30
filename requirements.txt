@@ -5,3 +5,5 @@ requests
 scikit-learn
 pandas
 joblib
+streamlit
+plotly
